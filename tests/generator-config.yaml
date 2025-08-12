@@ -1,0 +1,28 @@
+client_name: "FirstReportClient"
+output_path: "output" 
+client_mode: "async" 
+
+cognite:
+  project: "${CDF_PROJECT}"
+  client_name: "${CDF_CLIENT_NAME}"
+  base_url: "https://${CDF_CLUSTER}.cognitedata.com"
+  credentials:
+    client_credentials:
+      token_url: "${CDF_TOKEN_URL}"
+      client_id: "${CDF_CLIENT_ID}"
+      client_secret: "${CDF_CLIENT_SECRET}"
+      scopes: ["https://${CDF_CLUSTER}.cognitedata.com/.default"]
+
+data_model:
+  external_id: "${CDF_DATA_MODEL_EXTERNAL_ID}"
+  space: "${CDF_DATA_MODEL_SPACE}"
+  version: "${CDF_DATA_MODEL_VERSION}"
+
+
+instance_space_configs:
+  - view_or_space_external_id: "View1"
+    instance_spaces_prefix: "SPC-"
+
+  - view_or_space_external_id: "View2"
+    instance_spaces:
+      - "Space2"
