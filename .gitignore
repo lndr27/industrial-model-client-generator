@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+.pytest_cache/
+.opencode/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+
+# Test output
+tests/output/
+tests/output_integration/
+
+# Generated output
+generated/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+
+# Environment
+.env
+*.env.local
+
+# uv
+uv.lock
+
+# Examples
+example-01/
+example-02/
