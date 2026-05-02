@@ -11,7 +11,7 @@ import os
 import shutil
 from pathlib import Path
 
-from src.config import Config, CogniteConfig, Credentials, TokenCredentials, DataModelId
+from src.config import CogniteConfig, Config, Credentials, DataModelId, TokenCredentials
 from src.generator import generate
 
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output_integration")
@@ -52,6 +52,7 @@ def main() -> None:
 
     # Run generator directly (bypass config file loading)
     from unittest.mock import patch
+
     with patch("src.generator.Config.from_config", return_value=config):
         generate()
 
