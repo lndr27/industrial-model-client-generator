@@ -46,8 +46,8 @@ ts_reserved_words = [
 ts_mapping_types: dict[str, str] = {
     "text": "string",
     "boolean": "boolean",
-    "timestamp": "string",
-    "date": "string",
+    "timestamp": "Date",
+    "date": "Date",
     "json": "unknown",
     "float32": "number",
     "float64": "number",
@@ -60,11 +60,17 @@ ts_mapping_types: dict[str, str] = {
     "enum": "string",
 }
 
-# Types that support range operators (gt, gte, lt, lte)
-sortable_types = {"string", "number", "boolean"}
+# Cognite TS type -> Filter type name
+ts_filter_types: dict[str, str] = {
+    "string": "StringFilters",
+    "number": "NumberFilters",
+    "boolean": "BooleanFilters",
+    "Date": "DateFilters",
+    "NodeId": "NodeIdFilters",
+}
 
-# Types that support range filtering
-range_types = {"string", "number"}
+# Types that support range operators (gt, gte, lt, lte)
+sortable_types = {"string", "number", "boolean", "Date"}
 
 # Types that are NOT sortable
 unsortable_types = {"unknown"}

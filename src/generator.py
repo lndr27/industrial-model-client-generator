@@ -59,9 +59,11 @@ def generate(config_path: Path | None = None) -> None:
     views_with_scalars = _attach_relation_scalars(target_views, all_views_by_name)
 
     # Render target data model
+    engine_imports = _collect_engine_imports(views_with_scalars)
     _render_file(env, "models.ts.j2", os.path.join(target_dir, "models.ts"), {
         "views": views_with_scalars,
         "imports": imports,
+        "engine_imports": engine_imports,
     })
     _render_file(env, "queries.ts.j2", os.path.join(target_dir, "queries.ts"), {
         "views": views_with_scalars,
@@ -82,9 +84,12 @@ def generate(config_path: Path | None = None) -> None:
 
         imported_views_with_scalars = _attach_relation_scalars(space_views, all_views_by_name)
 
+        imported_engine_imports = _collect_engine_imports(imported_views_with_scalars)
+
         _render_file(env, "models.ts.j2", os.path.join(imported_dir, "models.ts"), {
             "views": imported_views_with_scalars,
             "imports": [],
+            "engine_imports": imported_engine_imports,
         })
         _render_file(env, "index.ts.j2", os.path.join(imported_dir, "index.ts"), {
             "is_target": False,
@@ -143,6 +148,32 @@ def _attach_relation_scalars(
             else:
                 field.relation_target_scalars = []
     return views
+
+
+def _collect_engine_imports(views: list[ViewDefinition]) -> list[str]:
+    """Collect all type names to import from industrial-model-engine for a models file.
+
+    Includes NodeId (if any relation/edge fields), SortDirection (if any sortable fields),
+    and all filter types used by filterable fields.
+    """
+    imports: set[str] = set()
+
+    for view in views:
+        if any(f.is_relation or f.is_edge for f in view.fields):
+            imports.add("NodeId")
+        if view.sortable_fields:
+            imports.add("SortDirection")
+        for field in view.filterable_fields:
+            imports.add(field.filter_type.split("<")[0])
+            if field.is_relation and field.relation_target_scalars:
+                for sf in field.relation_target_scalars:
+                    imports.add(sf.filter_type.split("<")[0])
+        for field in view.edge_fields:
+            if field.relation_target_scalars:
+                for sf in field.relation_target_scalars:
+                    imports.add(sf.filter_type.split("<")[0])
+
+    return sorted(imports)
 
 
 def _get_views(config: Config) -> list[View]:

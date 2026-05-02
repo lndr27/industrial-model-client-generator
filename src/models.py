@@ -16,7 +16,7 @@ from cognite.client.data_classes.data_modeling.views import (
 )
 from pydantic import BaseModel, Field
 
-from .constants import ts_mapping_types, ts_reserved_words, unsortable_types
+from .constants import ts_filter_types, ts_mapping_types, ts_reserved_words, unsortable_types
 from .helpers import to_camel, to_pascal
 
 
@@ -54,6 +54,16 @@ class FieldDefinition(BaseModel):
     def supports_range(self) -> bool:
         """Whether this field supports range operators (gt, gte, lt, lte)."""
         return self.ts_type == "number" or self.ts_type == "string"
+
+    @property
+    def filter_type(self) -> str:
+        """The TypeScript filter type for this field (e.g. StringFilters, ListFilters<string>)."""
+        if self.is_list and not self.is_edge:
+            element_type = "NodeId" if self.is_relation else self.ts_type
+            return f"ListFilters<{element_type}>"
+        if self.is_relation:
+            return "NodeIdFilters"
+        return ts_filter_types.get(self.ts_type, "StringFilters")
 
 
 class ViewDefinition(BaseModel):

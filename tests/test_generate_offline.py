@@ -8,7 +8,7 @@ import os
 import shutil
 from pathlib import Path
 
-from src.generator import generate, _render_file, _build_imports, _attach_relation_scalars
+from src.generator import generate, _render_file, _build_imports, _attach_relation_scalars, _collect_engine_imports
 from src.models import FieldDefinition, ViewDefinition
 
 
@@ -49,6 +49,14 @@ def _make_view_definitions() -> list[ViewDefinition]:
             FieldDefinition(
                 field_name="age", original_name="age",
                 ts_type="number", is_nullable=True, is_list=False,
+            ),
+            FieldDefinition(
+                field_name="createdAt", original_name="created_at",
+                ts_type="Date", is_nullable=False, is_list=False,
+            ),
+            FieldDefinition(
+                field_name="isActive", original_name="is_active",
+                ts_type="boolean", is_nullable=False, is_list=False,
             ),
             FieldDefinition(
                 field_name="tags", original_name="tags",
@@ -129,6 +137,7 @@ def test_generate_offline():
 
     _render_file(env, "models.ts.j2", os.path.join(target_dir, "models.ts"), {
         "views": views_with_scalars, "imports": imports,
+        "engine_imports": _collect_engine_imports(views_with_scalars),
     })
     _render_file(env, "queries.ts.j2", os.path.join(target_dir, "queries.ts"), {
         "views": views_with_scalars,
@@ -141,6 +150,7 @@ def test_generate_offline():
     })
     _render_file(env, "models.ts.j2", os.path.join(imported_dir, "models.ts"), {
         "views": imported_views_with_scalars, "imports": [],
+        "engine_imports": _collect_engine_imports(imported_views_with_scalars),
     })
     _render_file(env, "index.ts.j2", os.path.join(imported_dir, "index.ts"), {
         "is_target": False,
@@ -183,6 +193,18 @@ def test_generate_offline():
     assert "UserWhere" in models_content
     assert "UserQueryParams" in models_content
     assert "NodeId" in models_content
+
+    # Filter type checks
+    assert "StringFilters" in models_content
+    assert "NumberFilters" in models_content
+    assert "BooleanFilters" in models_content
+    assert "DateFilters" in models_content
+    assert "NodeIdFilters" in models_content
+    assert "ListFilters<string>" in models_content
+    assert "createdAt: Date" in models_content
+    # Ensure old generic Filters<T> is NOT used (but ListFilters<T> is fine)
+    import re
+    assert not re.search(r'(?<!List)Filters<', models_content)
 
     queries_content = Path(os.path.join(target_dir, "queries.ts")).read_text()
     assert "createUserQuery" in queries_content

@@ -27,6 +27,7 @@ The generator groups views by owning space. The **target** data model gets full 
 - Python code uses **Pydantic** for config and models, **Jinja2** for templates.
 - Name conversions: `to_pascal` for type names, `to_camel` for field/property names.
 - Templates use Jinja2 whitespace control (`{%-`, `-%}`) to produce clean output.
+- **No logic in templates.** Jinja2 templates must only do variable interpolation and simple loops/conditionals over pre-computed data. All computation (collecting imports, deriving types, filtering lists) must happen in Python before rendering.
 - The generator version (from `pyproject.toml`) is stamped in every generated file header.
 
 ## Running tests
