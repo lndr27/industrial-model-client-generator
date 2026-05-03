@@ -1,3 +1,4 @@
-from .generator import generate
+from .typescript.generator import TsGenerator
+from .python.generator import PyGenerator
 
-__all__ = ["generate"]
+__all__ = ["TsGenerator", "PyGenerator"]

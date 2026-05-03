@@ -7,7 +7,7 @@ from typing import Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 CONFIG_FILE = "generator-config.yaml"
 
@@ -40,11 +40,23 @@ class DataModelId(BaseModel):
     external_id: str
     version: str
 
+    def as_tuple(self) -> tuple[str, str, str]:
+        return (self.space, self.external_id, self.version)
+
+
+class InstanceSpaceConfig(BaseModel):
+    view_or_space_external_id: str
+    instance_spaces: list[str] | None = None
+    instance_spaces_prefix: str | None = None
+
 
 class Config(BaseModel):
-    output_path: str | None = None
     cognite: CogniteConfig
     data_model: DataModelId
+    output_path: str | None = None
+    client_name: str | None = None
+    client_mode: Literal["both", "sync", "async"] = "both"
+    instance_space_configs: list[InstanceSpaceConfig] = Field(default_factory=list)
 
     @classmethod
     def from_config(cls, config_path: Path | None = None) -> "Config":

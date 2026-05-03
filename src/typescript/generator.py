@@ -1,0 +1,163 @@
+"""TypeScript generator: produces models, queries, client, and index files."""
+
+import os
+import shutil
+from dataclasses import dataclass
+
+from cognite.client.data_classes.data_modeling import View
+
+from ..core.generator import BaseGenerator
+from .models import TsFieldDefinition, TsViewDefinition
+
+
+@dataclass
+class TsParsedViews:
+    """Holds parsed and grouped view definitions for TS rendering."""
+
+    target_views: list[TsViewDefinition]
+    imported_groups: dict[str, list[TsViewDefinition]]
+    all_views_by_name: dict[str, TsViewDefinition]
+    target_folder_name: str
+
+
+class TsGenerator(BaseGenerator):
+    @property
+    def templates_dir(self) -> str:
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
+
+    def parse_views(self, views: list[View]) -> TsParsedViews:
+        view_definitions = [
+            TsViewDefinition.from_view(view)
+            for view in sorted(views, key=lambda v: v.external_id)
+        ]
+
+        target_space = self.config.data_model.space
+        target_views = [v for v in view_definitions if v.view_space == target_space]
+        imported_groups: dict[str, list[TsViewDefinition]] = {}
+        for v in view_definitions:
+            if v.view_space != target_space:
+                imported_groups.setdefault(v.view_space, []).append(v)
+
+        all_views_by_name = {v.view_name: v for v in view_definitions}
+
+        return TsParsedViews(
+            target_views=target_views,
+            imported_groups=imported_groups,
+            all_views_by_name=all_views_by_name,
+            target_folder_name=self.config.data_model.external_id,
+        )
+
+    def render(self, parsed: TsParsedViews, output_path: str) -> None:
+        target_dir = os.path.join(output_path, parsed.target_folder_name)
+        os.makedirs(target_dir, exist_ok=True)
+
+        # Build cross-model imports and attach relation scalars
+        imports = _build_imports(
+            parsed.target_views, parsed.imported_groups, parsed.target_folder_name
+        )
+        views_with_scalars = _attach_relation_scalars(
+            parsed.target_views, parsed.all_views_by_name
+        )
+
+        # Render target data model
+        engine_imports = _collect_engine_imports(views_with_scalars)
+        self.render_file("models.ts.j2", os.path.join(target_dir, "models.ts"), {
+            "views": views_with_scalars,
+            "imports": imports,
+            "engine_imports": engine_imports,
+        })
+        self.render_file("queries.ts.j2", os.path.join(target_dir, "queries.ts"), {
+            "views": views_with_scalars,
+        })
+        self.render_file("client.ts.j2", os.path.join(target_dir, "client.ts"), {
+            "views": views_with_scalars,
+        })
+        self.render_file("index.ts.j2", os.path.join(target_dir, "index.ts"), {
+            "is_target": True,
+        })
+
+        # Render imported data models (types only)
+        for space, space_views in parsed.imported_groups.items():
+            imported_dir = os.path.join(output_path, space)
+            if os.path.exists(imported_dir):
+                shutil.rmtree(imported_dir)
+            os.makedirs(imported_dir, exist_ok=True)
+
+            imported_views_with_scalars = _attach_relation_scalars(
+                space_views, parsed.all_views_by_name
+            )
+            imported_engine_imports = _collect_engine_imports(imported_views_with_scalars)
+
+            self.render_file("models.ts.j2", os.path.join(imported_dir, "models.ts"), {
+                "views": imported_views_with_scalars,
+                "imports": [],
+                "engine_imports": imported_engine_imports,
+            })
+            self.render_file("index.ts.j2", os.path.join(imported_dir, "index.ts"), {
+                "is_target": False,
+            })
+
+
+def _build_imports(
+    target_views: list[TsViewDefinition],
+    imported_groups: dict[str, list[TsViewDefinition]],
+    target_folder_name: str,
+) -> list[dict]:
+    """Build import declarations for types referenced from other data models."""
+    imports: list[dict] = []
+
+    imported_type_names: dict[str, set[str]] = {}
+    for view in target_views:
+        for field in view.all_relation_fields:
+            if field.relation_target_space and field.relation_target_space in imported_groups:
+                imported_type_names.setdefault(
+                    field.relation_target_space, set()
+                ).add(field.relation_target)
+
+    for space, types in imported_type_names.items():
+        imports.append({
+            "types": sorted(types),
+            "path": f"../{space}",
+        })
+
+    return imports
+
+
+def _attach_relation_scalars(
+    views: list[TsViewDefinition],
+    all_views: dict[str, TsViewDefinition],
+) -> list[TsViewDefinition]:
+    """Attach scalar field info from relation targets for nested where/filterEdge types."""
+    for view in views:
+        for field in view.fields:
+            if (field.is_relation or field.is_edge) and field.relation_target:
+                target_view = all_views.get(field.relation_target)
+                if target_view:
+                    field.relation_target_scalars = target_view.filterable_fields
+                else:
+                    field.relation_target_scalars = []
+            else:
+                field.relation_target_scalars = []
+    return views
+
+
+def _collect_engine_imports(views: list[TsViewDefinition]) -> list[str]:
+    """Collect type names to import from industrial-model-engine for a models file."""
+    imports: set[str] = set()
+
+    for view in views:
+        if any(f.is_relation or f.is_edge for f in view.fields):
+            imports.add("NodeId")
+        if view.sortable_fields:
+            imports.add("SortDirection")
+        for field in view.filterable_fields:
+            imports.add(field.filter_type.split("<")[0])
+            if field.is_relation and field.relation_target_scalars:
+                for sf in field.relation_target_scalars:
+                    imports.add(sf.filter_type.split("<")[0])
+        for field in view.edge_fields:
+            if field.relation_target_scalars:
+                for sf in field.relation_target_scalars:
+                    imports.add(sf.filter_type.split("<")[0])
+
+    return sorted(imports)

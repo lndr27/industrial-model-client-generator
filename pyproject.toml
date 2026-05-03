@@ -1,7 +1,7 @@
 [project]
-name = "industrial-model-ts-generator"
-version = "0.1.0"
-description = "TypeScript code generator for Cognite Data Fusion data models"
+name = "industrial-model-generator"
+version = "0.2.0"
+description = "Code generator for Cognite Data Fusion data models (TypeScript and Python)"
 
 requires-python = ">=3.11"
 dependencies = [
@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.scripts]
-industrial-model-ts = "src.__main__:main"
+industrial-model = "src.__main__:main"
 
 [build-system]
 requires = ["hatchling >= 1.27"]

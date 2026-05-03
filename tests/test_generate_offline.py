@@ -8,61 +8,62 @@ import os
 import shutil
 from pathlib import Path
 
-from src.generator import generate, _render_file, _build_imports, _attach_relation_scalars, _collect_engine_imports
-from src.models import FieldDefinition, ViewDefinition
+from src.typescript.generator import TsGenerator, _build_imports, _attach_relation_scalars, _collect_engine_imports
+from src.typescript.models import TsFieldDefinition, TsViewDefinition
+from src.core.config import Config, CogniteConfig, Credentials, DataModelId
 
 
-def _make_view_definitions() -> list[ViewDefinition]:
-    """Create ViewDefinitions directly (bypassing Cognite SDK parsing)."""
+def _make_view_definitions() -> list[TsViewDefinition]:
+    """Create TsViewDefinitions directly (bypassing Cognite SDK parsing)."""
 
-    role_view = ViewDefinition(
+    role_view = TsViewDefinition(
         view_name="Role",
         view_external_id="Role",
         view_space="imported_space",
         view_version="1",
         fields=[
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="name", original_name="name",
                 ts_type="string", is_nullable=False, is_list=False,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="description", original_name="description",
                 ts_type="string", is_nullable=True, is_list=False,
             ),
         ],
     )
 
-    user_view = ViewDefinition(
+    user_view = TsViewDefinition(
         view_name="User",
         view_external_id="User",
         view_space="target_space",
         view_version="2",
         fields=[
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="name", original_name="name",
                 ts_type="string", is_nullable=False, is_list=False,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="email", original_name="email",
                 ts_type="string", is_nullable=False, is_list=False,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="age", original_name="age",
                 ts_type="number", is_nullable=True, is_list=False,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="createdAt", original_name="created_at",
                 ts_type="Date", is_nullable=False, is_list=False,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="isActive", original_name="is_active",
                 ts_type="boolean", is_nullable=False, is_list=False,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="tags", original_name="tags",
                 ts_type="string", is_nullable=False, is_list=True,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="role", original_name="role",
                 ts_type="NodeId", is_nullable=True, is_list=False,
                 is_relation=True,
@@ -73,21 +74,21 @@ def _make_view_definitions() -> list[ViewDefinition]:
         ],
     )
 
-    equipment_view = ViewDefinition(
+    equipment_view = TsViewDefinition(
         view_name="Equipment",
         view_external_id="Equipment",
         view_space="target_space",
         view_version="1",
         fields=[
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="name", original_name="name",
                 ts_type="string", is_nullable=False, is_list=False,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="serialNumber", original_name="serialNumber",
                 ts_type="string", is_nullable=True, is_list=False,
             ),
-            FieldDefinition(
+            TsFieldDefinition(
                 field_name="temperature", original_name="temperature",
                 ts_type="number", is_nullable=True, is_list=False,
             ),
@@ -98,7 +99,7 @@ def _make_view_definitions() -> list[ViewDefinition]:
 
 
 def test_generate_offline():
-    """Test generation with pre-built ViewDefinitions (no Cognite API)."""
+    """Test generation with pre-built TsViewDefinitions (no Cognite API)."""
     output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
     if os.path.exists(output_dir):
         shutil.rmtree(output_dir)
@@ -110,7 +111,7 @@ def test_generate_offline():
     target_folder_name = "MyDataModel"
 
     target_views = [v for v in view_definitions if v.view_space == target_space]
-    imported_groups: dict[str, list[ViewDefinition]] = {}
+    imported_groups: dict[str, list[TsViewDefinition]] = {}
     for v in view_definitions:
         if v.view_space != target_space:
             imported_groups.setdefault(v.view_space, []).append(v)
@@ -124,10 +125,17 @@ def test_generate_offline():
         imported_groups.get("imported_space", []), all_views_by_name
     )
 
-    # Render using Jinja2
-    from jinja2 import Environment, FileSystemLoader
-    templates_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "templates")
-    env = Environment(loader=FileSystemLoader(templates_dir))
+    # Render using Jinja2 via a TsGenerator instance
+    # Create a minimal config just for the Jinja env setup
+    config = Config(
+        cognite=CogniteConfig(
+            project="test", client_name="test", base_url="https://test.cognitedata.com",
+            credentials=Credentials(),
+        ),
+        data_model=DataModelId(space="target_space", external_id="MyDataModel", version="1"),
+    )
+    generator = TsGenerator(config)
+    env = generator.env
     env.globals["generator_version"] = "0.1.0-test"
 
     target_dir = os.path.join(output_dir, target_folder_name)
@@ -135,24 +143,24 @@ def test_generate_offline():
     os.makedirs(target_dir, exist_ok=True)
     os.makedirs(imported_dir, exist_ok=True)
 
-    _render_file(env, "models.ts.j2", os.path.join(target_dir, "models.ts"), {
+    generator.render_file("models.ts.j2", os.path.join(target_dir, "models.ts"), {
         "views": views_with_scalars, "imports": imports,
         "engine_imports": _collect_engine_imports(views_with_scalars),
     })
-    _render_file(env, "queries.ts.j2", os.path.join(target_dir, "queries.ts"), {
+    generator.render_file("queries.ts.j2", os.path.join(target_dir, "queries.ts"), {
         "views": views_with_scalars,
     })
-    _render_file(env, "client.ts.j2", os.path.join(target_dir, "client.ts"), {
+    generator.render_file("client.ts.j2", os.path.join(target_dir, "client.ts"), {
         "views": views_with_scalars,
     })
-    _render_file(env, "index.ts.j2", os.path.join(target_dir, "index.ts"), {
+    generator.render_file("index.ts.j2", os.path.join(target_dir, "index.ts"), {
         "is_target": True,
     })
-    _render_file(env, "models.ts.j2", os.path.join(imported_dir, "models.ts"), {
+    generator.render_file("models.ts.j2", os.path.join(imported_dir, "models.ts"), {
         "views": imported_views_with_scalars, "imports": [],
         "engine_imports": _collect_engine_imports(imported_views_with_scalars),
     })
-    _render_file(env, "index.ts.j2", os.path.join(imported_dir, "index.ts"), {
+    generator.render_file("index.ts.j2", os.path.join(imported_dir, "index.ts"), {
         "is_target": False,
     })
 
@@ -181,9 +189,9 @@ def test_generate_offline():
             fpath = os.path.join(root, fname)
             rel = os.path.relpath(fpath, output_dir)
             content = Path(fpath).read_text()
-            print(f"\n{'─' * 60}")
-            print(f"📄 {rel}")
-            print(f"{'─' * 60}")
+            print(f"\n{'~' * 60}")
+            print(f"  {rel}")
+            print(f"{'~' * 60}")
             print(content)
 
     # Basic content checks
@@ -217,7 +225,7 @@ def test_generate_offline():
     imported_models = Path(os.path.join(imported_dir, "models.ts")).read_text()
     assert "export interface Role" in imported_models
 
-    print("\n✅ All assertions passed!")
+    print("\nAll assertions passed!")
 
 
 if __name__ == "__main__":
