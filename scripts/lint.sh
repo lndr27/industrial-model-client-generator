@@ -8,7 +8,7 @@ echo "=== pyright ==="
 python -m pyright src/
 
 echo "=== tests ==="
-python -m pytest tests/test_generate_offline.py -v
+python -m pytest tests/test_generate_offline.py tests/test_cli.py -v
 
 echo ""
 echo "All checks passed."

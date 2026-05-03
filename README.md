@@ -74,9 +74,47 @@ uv sync
 
 ### CLI
 
+The CLI supports three modes: fully flag-driven, config-file-driven, or fully interactive. Values are resolved with precedence: **CLI flags > config file > interactive prompt**.
+
 ```bash
-python -m src --mode ts --config path/to/generator-config.yaml
+# Fully interactive (prompts for everything)
+industrial-model
+
+# Fully flag-driven
+industrial-model --mode ts --token $TOKEN --project my-proj \
+  --base-url https://az-eastus-1.cognitedata.com \
+  --data-model-space my-space --data-model-id MyModel \
+  --data-model-version 1 --output-path ./generated
+
+# Config-file-driven
+industrial-model --mode ts --config generator-config.yaml
+
+# Hybrid (config for view configs, flags for the rest)
+industrial-model --config generator-config.yaml --mode ts --output-path ./custom
 ```
+
+When data model flags are omitted and no config is provided, the CLI connects to CDF and presents a fuzzy-searchable list of available data models.
+
+### Available flags
+
+| Flag | Description |
+|---|---|
+| `--mode` | Output mode: `ts` or `py` |
+| `--config` | Path to `generator-config.yaml` |
+| `--project` | CDF project name |
+| `--base-url` | CDF base URL |
+| `--cdf-client-name` | CDF client name identifier |
+| `--token` | Bearer token for authentication |
+| `--client-id` | OAuth client ID |
+| `--client-secret` | OAuth client secret |
+| `--token-url` | OAuth token URL |
+| `--scopes` | OAuth scopes (comma-separated) |
+| `--data-model-space` | Data model space |
+| `--data-model-id` | Data model external ID |
+| `--data-model-version` | Data model version |
+| `--output-path` | Output directory path |
+| `--client-name` | Name for the generated client class |
+| `--client-mode` | Client mode: `both`, `sync`, or `async` (Python only) |
 
 ### Config file
 
@@ -129,7 +167,11 @@ Prompts for connection details interactively. Output goes to `tests/output_integ
 
 ```
 src/
-├── __main__.py           # CLI entry point (--mode ts|py --config <path>)
+├── __main__.py           # Slim entry point (imports cli.main)
+├── cli/
+│   ├── main.py           # Click command with flags, merge logic, orchestration
+│   ├── prompts.py        # InquirerPy interactive prompts (fuzzy select, auth, etc.)
+│   └── display.py        # Rich output helpers (tables, banners, styled messages)
 ├── core/
 │   ├── config.py         # YAML config loading, Cognite auth (token or client credentials)
 │   ├── helpers.py        # Name conversion: to_pascal, to_snake, to_camel

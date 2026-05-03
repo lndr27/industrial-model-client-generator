@@ -10,6 +10,9 @@ dependencies = [
     "jinja2>=3.1.6",
     "python-dotenv>=1.0.0",
     "pyyaml>=6.0.2",
+    "click>=8.1.0",
+    "rich>=13.0.0",
+    "InquirerPy>=0.3.4",
 ]
 
 [project.scripts]
@@ -37,3 +40,8 @@ pythonVersion = "3.11"
 typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"
+reportPrivateImportUsage = "error"
+
+[[tool.pyright.executionEnvironments]]
+root = "src/cli"
+reportPrivateImportUsage = false
