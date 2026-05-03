@@ -51,9 +51,22 @@ class FieldDefinition(BaseModel):
         return self.ts_type != "unknown" and not self.is_edge
 
     @property
-    def supports_range(self) -> bool:
-        """Whether this field supports range operators (gt, gte, lt, lte)."""
-        return self.ts_type == "number" or self.ts_type == "string"
+    def interface_type(self) -> str:
+        """The fully-resolved TypeScript type for interface rendering."""
+        if self.is_relation and not self.is_list:
+            return "NodeId"
+        if self.is_edge or (self.is_relation and self.is_list):
+            return "NodeId[]"
+        if self.is_list:
+            return f"{self.ts_type}[]"
+        return self.ts_type
+
+    @property
+    def relation_resolved_type(self) -> str:
+        """The resolved type for the Relations type (e.g. 'Role' or 'Role[]')."""
+        if self.is_list or self.is_edge:
+            return f"{self.relation_target}[]"
+        return self.relation_target or "unknown"
 
     @property
     def filter_type(self) -> str:
@@ -64,6 +77,29 @@ class FieldDefinition(BaseModel):
         if self.is_relation:
             return "NodeIdFilters"
         return ts_filter_types.get(self.ts_type, "StringFilters")
+
+    @property
+    def filter_type_declaration(self) -> str:
+        """The complete filter type declaration including union with nested scalar filters."""
+        base = self.filter_type
+        if self.is_relation and self.relation_target and self.relation_target_scalars:
+            lines = [f"{base} | {{"]
+            for sf in self.relation_target_scalars:
+                lines.append(f"    {sf.field_name}?: {sf.filter_type}")
+            lines.append("  }")
+            return "\n".join(lines)
+        return base
+
+    @property
+    def filter_edge_body(self) -> str:
+        """The type body for a filterEdge entry."""
+        if self.relation_target_scalars:
+            lines = ["{"]
+            for sf in self.relation_target_scalars:
+                lines.append(f"    {sf.field_name}?: {sf.filter_type}")
+            lines.append("  }")
+            return "\n".join(lines)
+        return "Record<string, never>"
 
 
 class ViewDefinition(BaseModel):
@@ -79,8 +115,7 @@ class ViewDefinition(BaseModel):
     @property
     def client_property_name(self) -> str:
         """camelCase name for use as client property (e.g. 'user', 'equipmentType')."""
-        name = self.view_name
-        return name[0].lower() + name[1:]
+        return to_camel(self.view_name)
 
     @property
     def scalar_fields(self) -> list[FieldDefinition]:
@@ -111,6 +146,18 @@ class ViewDefinition(BaseModel):
     def filterable_fields(self) -> list[FieldDefinition]:
         """Fields that can be filtered."""
         return [f for f in self.fields if f.is_filterable]
+
+    @property
+    def sortable_keys_union(self) -> str:
+        """Pre-built TypeScript union of sortable field names (e.g. '"name" | "email"')."""
+        return " | ".join(f'"{f.field_name}"' for f in self.sortable_fields)
+
+    @property
+    def query_params_generic(self) -> str:
+        """Generic clause for QueryParams type (e.g. '<T extends UserInclude = {}>' or '')."""
+        if self.all_relation_fields:
+            return f"<T extends {self.view_name}Include = {{}}>"
+        return ""
 
     @classmethod
     def from_view(cls, view: View) -> "ViewDefinition":

@@ -151,7 +151,7 @@ def _attach_relation_scalars(
 
 
 def _collect_engine_imports(views: list[ViewDefinition]) -> list[str]:
-    """Collect all type names to import from industrial-model-engine for a models file.
+    """Collect all type names to import from industrial-model for a models file.
 
     Includes NodeId (if any relation/edge fields), SortDirection (if any sortable fields),
     and all filter types used by filterable fields.
