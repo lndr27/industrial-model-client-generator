@@ -70,6 +70,14 @@ python -m pytest tests/test_generate_offline.py -v
 python tests/test_generate_integration.py
 ```
 
+## Linting
+
+**Run `scripts/lint.sh` after every change.** This script runs ruff, pyright, and the offline tests. All checks must pass before committing.
+
+```bash
+bash scripts/lint.sh
+```
+
 ## CLI usage
 
 ```bash

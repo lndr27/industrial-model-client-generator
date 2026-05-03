@@ -83,6 +83,8 @@ class TsViewDefinition(BaseViewDefinition):
     _field_class: ClassVar[type[TsFieldDefinition]] = TsFieldDefinition  # pyright: ignore[reportIncompatibleVariableOverride]
 
     fields: list[TsFieldDefinition] = Field(default_factory=list)  # pyright: ignore[reportIncompatibleVariableOverride]
+    instance_spaces: list[str] | None = None
+    instance_space_prefix: str | None = None
 
     @classmethod
     def _transform_field_name(cls, property_name: str) -> str:

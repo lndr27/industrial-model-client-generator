@@ -17,11 +17,25 @@ import type {
 {% for view in views %}
 
 export function create{{ view.view_name }}Query(engine: Engine) {
+{%- if view.instance_spaces or view.instance_space_prefix %}
+  const defaults = {
+{%- if view.instance_spaces %}
+    spaces: {{ view.instance_spaces | tojson }},
+{%- endif %}
+{%- if view.instance_space_prefix %}
+    spacePrefix: '{{ view.instance_space_prefix }}',
+{%- endif %}
+  }
+{%- endif %}
 {%- if view.all_relation_fields %}
   return <T extends {{ view.view_name }}Include = {}>(params: {{ view.view_name }}QueryParams<T>): Promise<Paginated<GetPayload<{{ view.view_name }}, {{ view.view_name }}Relations, T>>> =>
 {%- else %}
   return (params: {{ view.view_name }}QueryParams): Promise<Paginated<{{ view.view_name }}>> =>
 {%- endif %}
+{%- if view.instance_spaces or view.instance_space_prefix %}
+    engine.query('{{ view.view_external_id }}', { ...defaults, ...params })
+{%- else %}
     engine.query('{{ view.view_external_id }}', params)
+{%- endif %}
 }
 {%- endfor %}

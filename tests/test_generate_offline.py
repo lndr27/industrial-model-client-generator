@@ -8,7 +8,7 @@ import os
 import shutil
 from pathlib import Path
 
-from src.core.config import CogniteConfig, Config, Credentials, DataModelId
+from src.core.config import CogniteConfig, Config, Credentials, DataModelId, InstanceSpaceConfig
 from src.typescript.generator import (
     TsGenerator,
     _attach_relation_filter_fields,
@@ -122,7 +122,37 @@ def test_generate_offline():
         shutil.rmtree(output_dir)
     os.makedirs(output_dir)
 
+    # Create config (needed for instance_space_configs and Jinja env setup)
+    config = Config(
+        cognite=CogniteConfig(
+            project="test", client_name="test", base_url="https://test.cognitedata.com",
+            credentials=Credentials(),
+        ),
+        data_model=DataModelId(space="target_space", external_id="MyDataModel", version="1"),
+        instance_space_configs=[
+            InstanceSpaceConfig(
+                view_or_space_external_id="Equipment",
+                instance_spaces=["EquipSpace1", "EquipSpace2"],
+            ),
+            InstanceSpaceConfig(
+                view_or_space_external_id="User",
+                instance_spaces_prefix="USR-",
+            ),
+        ],
+    )
+
     view_definitions = _make_view_definitions()
+
+    # Apply instance space configs to matching views
+    space_configs = {
+        c.view_or_space_external_id: c
+        for c in config.instance_space_configs
+    }
+    for v in view_definitions:
+        sc = space_configs.get(v.view_external_id) or space_configs.get(v.view_space)
+        if sc:
+            v.instance_spaces = sc.instance_spaces
+            v.instance_space_prefix = sc.instance_spaces_prefix
 
     target_space = "target_space"
     target_folder_name = "MyDataModel"
@@ -136,21 +166,13 @@ def test_generate_offline():
     all_views_by_name = {v.view_name: v for v in view_definitions}
 
     # Build imports and attach relation filter fields
-    imports = _build_imports(target_views, imported_groups, target_folder_name)
+    imports = _build_imports(target_views, imported_groups)
     _attach_relation_filter_fields(target_views, all_views_by_name)
     _attach_relation_filter_fields(
         imported_groups.get("imported_space", []), all_views_by_name
     )
 
     # Render using Jinja2 via a TsGenerator instance
-    # Create a minimal config just for the Jinja env setup
-    config = Config(
-        cognite=CogniteConfig(
-            project="test", client_name="test", base_url="https://test.cognitedata.com",
-            credentials=Credentials(),
-        ),
-        data_model=DataModelId(space="target_space", external_id="MyDataModel", version="1"),
-    )
     generator = TsGenerator(config)
     env = generator.env
     env.globals["generator_version"] = "0.1.0-test"
@@ -215,11 +237,19 @@ def test_generate_offline():
 
     # Basic content checks
     models_content = Path(os.path.join(target_dir, "models.ts")).read_text()
-    assert "export interface User" in models_content
-    assert "export interface Equipment" in models_content
+    assert "export interface User extends NodeId" in models_content
+    assert "export interface Equipment extends NodeId" in models_content
     assert "UserWhere" in models_content
     assert "UserQueryParams" in models_content
     assert "NodeId" in models_content
+
+    # Base node fields in Where types
+    assert "externalId?: StringFilters" in models_content
+    assert "space?: StringFilters" in models_content
+
+    # QueryParams include spaces/spacePrefix
+    assert "spaces?: string[]" in models_content
+    assert "spacePrefix?: string" in models_content
 
     # Filter type checks
     assert "StringFilters" in models_content
@@ -237,12 +267,17 @@ def test_generate_offline():
     assert "createUserQuery" in queries_content
     assert "createEquipmentQuery" in queries_content
 
+    # Space defaults in query factories
+    assert "spaces: [\"EquipSpace1\", \"EquipSpace2\"]" in queries_content
+    assert "spacePrefix: 'USR-'" in queries_content
+    assert "{ ...defaults, ...params }" in queries_content
+
     client_content = Path(os.path.join(target_dir, "client.ts")).read_text()
     assert "createClient" in client_content
     assert "createUserQuery" in client_content
 
     imported_models = Path(os.path.join(imported_dir, "models.ts")).read_text()
-    assert "export interface Role" in imported_models
+    assert "export interface Role extends NodeId" in imported_models
 
     print("\nAll assertions passed!")
 

@@ -109,6 +109,14 @@ python -m pytest tests/test_generate_offline.py -v -s
 
 Output is written to `tests/output/` for inspection.
 
+**Linting** (run after every change):
+
+```bash
+bash scripts/lint.sh
+```
+
+This runs ruff, pyright, and the offline tests. All checks must pass before committing.
+
 **Integration test** (requires a Cognite project):
 
 ```bash

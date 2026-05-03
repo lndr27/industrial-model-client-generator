@@ -29,7 +29,7 @@ dev-dependencies = ["pytest>=8.3.5", "types-pyyaml>=6.0.12.20250402", "ruff>=0.1
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP"]
+select = ["E", "W", "F", "I", "B", "C4", "UP", "ARG"]
 ignore = ["B008", "C901", "W191"]
 
 [tool.pyright]

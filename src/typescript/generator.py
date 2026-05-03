@@ -26,10 +26,21 @@ class TsGenerator(BaseGenerator):
         return os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
 
     def parse_views(self, views: list[View]) -> TsParsedViews:
-        view_definitions = [
+        view_definitions: list[TsViewDefinition] = [
             TsViewDefinition.from_view(view)
             for view in sorted(views, key=lambda v: v.external_id)
         ]
+
+        # Apply instance space configs to matching views
+        space_configs = {
+            c.view_or_space_external_id: c
+            for c in self.config.instance_space_configs
+        }
+        for v in view_definitions:
+            config = space_configs.get(v.view_external_id) or space_configs.get(v.view_space)
+            if config:
+                v.instance_spaces = config.instance_spaces
+                v.instance_space_prefix = config.instance_spaces_prefix
 
         target_space = self.config.data_model.space
         target_views = [v for v in view_definitions if v.view_space == target_space]
@@ -53,7 +64,7 @@ class TsGenerator(BaseGenerator):
 
         # Build cross-model imports and attach relation filter fields
         imports = _build_imports(
-            parsed.target_views, parsed.imported_groups, parsed.target_folder_name
+            parsed.target_views, parsed.imported_groups
         )
         _attach_relation_filter_fields(parsed.target_views, parsed.all_views_by_name)
 
@@ -97,7 +108,6 @@ class TsGenerator(BaseGenerator):
 def _build_imports(
     target_views: list[TsViewDefinition],
     imported_groups: dict[str, list[TsViewDefinition]],
-    target_folder_name: str,
 ) -> list[dict[str, object]]:
     """Build import declarations for types referenced from other data models."""
     imports: list[dict[str, object]] = []
@@ -145,11 +155,11 @@ def _attach_relation_filter_fields(
 
 def _collect_engine_imports(views: list[TsViewDefinition]) -> list[str]:
     """Collect type names to import from industrial-model-engine for a models file."""
-    imports: set[str] = set()
+    # NodeId is always needed (interfaces extend it)
+    # StringFilters is always needed (externalId/space in Where types)
+    imports: set[str] = {"NodeId", "StringFilters"}
 
     for view in views:
-        if any(f.is_relation or f.is_edge for f in view.fields):
-            imports.add("NodeId")
         if view.sortable_fields:
             imports.add("SortDirection")
         for field in view.filterable_fields:

@@ -15,7 +15,7 @@ import type { {{ imp.types | join(', ') }} } from '{{ imp.path }}'
 
 // ─── {{ view.view_name }} ───────────────────────────────────────────────────
 
-export interface {{ view.view_name }} {
+export interface {{ view.view_name }} extends NodeId {
 {%- for field in view.fields %}
   {{ field.field_name }}{% if field.is_nullable %}?{% endif %}: {{ field.interface_type }}
 {%- endfor %}
@@ -36,6 +36,8 @@ export type {{ view.view_name }}Include = {
 {%- endif %}
 
 export type {{ view.view_name }}Where = {
+  externalId?: StringFilters
+  space?: StringFilters
 {%- for field in view.filterable_fields %}
   {{ field.field_name }}?: {{ field.filter_type_declaration }}
 {%- endfor %}
@@ -74,5 +76,7 @@ export type {{ view.view_name }}QueryParams{{ view.query_params_generic }} = {
 {%- endif %}
   limit?: number
   cursor?: string
+  spaces?: string[]
+  spacePrefix?: string
 }
 {%- endfor %}
