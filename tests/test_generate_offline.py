@@ -5,6 +5,7 @@ Or directly: python tests/test_generate_offline.py
 """
 
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -36,6 +37,26 @@ def _make_view_definitions() -> list[TsViewDefinition]:
                 field_name="description", original_name="description",
                 cognite_type="text", mapped_type="string",
                 is_nullable=True, is_list=False,
+            ),
+            # MultiReverseDirectRelation — should appear in FilterEdge, NOT Where
+            TsFieldDefinition(
+                field_name="users", original_name="users",
+                cognite_type="reverse_direct", mapped_type="NodeId",
+                is_nullable=False, is_list=True,
+                is_relation=True, is_reverse_relation=True,
+                relation_target="User",
+                relation_target_space="target_space",
+                relation_target_external_id="User",
+            ),
+            # SingleReverseDirectRelation — should appear in neither Where nor FilterEdge
+            TsFieldDefinition(
+                field_name="primaryUser", original_name="primary_user",
+                cognite_type="reverse_direct", mapped_type="NodeId",
+                is_nullable=True, is_list=False,
+                is_relation=True, is_reverse_relation=True,
+                relation_target="User",
+                relation_target_space="target_space",
+                relation_target_external_id="User",
             ),
         ],
     )
@@ -81,6 +102,16 @@ def _make_view_definitions() -> list[TsViewDefinition]:
                 cognite_type="direct", mapped_type="NodeId",
                 is_nullable=True, is_list=False,
                 is_relation=True,
+                relation_target="Role",
+                relation_target_space="imported_space",
+                relation_target_external_id="Role",
+            ),
+            # List direct relation — filter should be ListFilters<NodeId> only, no union
+            TsFieldDefinition(
+                field_name="secondaryRoles", original_name="secondary_roles",
+                cognite_type="direct", mapped_type="NodeId",
+                is_nullable=False, is_list=True,
+                is_relation=True, is_list_direct_relation=True,
                 relation_target="Role",
                 relation_target_space="imported_space",
                 relation_target_external_id="Role",
@@ -259,8 +290,21 @@ def test_generate_offline():
     assert "NodeIdFilters" in models_content
     assert "ListFilters<string>" in models_content
     assert "createdAt: Date" in models_content
+
+    # Single direct relation should have union with target's fields
+    assert "role?: NodeIdFilters" in models_content
+    assert "name?: StringFilters" in models_content  # from Role target
+
+    # List direct relation should be plain ListFilters<NodeId>, no union
+    assert "secondaryRoles?: ListFilters<NodeId>" in models_content
+    # Ensure no union (pipe) follows secondaryRoles filter type
+    secondary_match = re.search(
+        r"secondaryRoles\?: ListFilters<NodeId>(.?)", models_content,
+    )
+    assert secondary_match, "secondaryRoles filter not found"
+    assert secondary_match.group(1) != " ", \
+        "List direct relation filter should not have a union"
     # Ensure old generic Filters<T> is NOT used (but ListFilters<T> is fine)
-    import re
     assert not re.search(r'(?<!List)Filters<', models_content)
 
     queries_content = Path(os.path.join(target_dir, "queries.ts")).read_text()
@@ -278,6 +322,29 @@ def test_generate_offline():
 
     imported_models = Path(os.path.join(imported_dir, "models.ts")).read_text()
     assert "export interface Role extends NodeId" in imported_models
+
+    # Reverse direct relation (list) must appear in FilterEdge, NOT in Where
+    assert "RoleFilterEdge" in imported_models
+    assert "users?" in imported_models
+    # The users field should be inside FilterEdge, not inside Where
+    role_where_match = re.search(r"export type RoleWhere = \{(.*?)\}", imported_models, re.DOTALL)
+    assert role_where_match, "RoleWhere type not found"
+    role_where_body = role_where_match.group(1)
+    assert "users" not in role_where_body, \
+        "Reverse direct relation 'users' should not be in RoleWhere"
+    assert "primaryUser" not in role_where_body, \
+        "Single reverse direct relation should not be in RoleWhere"
+
+    # Single reverse direct relation should NOT appear in FilterEdge either
+    role_filter_edge_match = re.search(
+        r"export type RoleFilterEdge = \{(.*?)\}", imported_models, re.DOTALL,
+    )
+    assert role_filter_edge_match, "RoleFilterEdge type not found"
+    role_filter_edge_body = role_filter_edge_match.group(1)
+    assert "users?" in role_filter_edge_body, \
+        "List reverse direct relation should be in RoleFilterEdge"
+    assert "primaryUser" not in role_filter_edge_body, \
+        "Single reverse direct relation should not be in RoleFilterEdge"
 
     print("\nAll assertions passed!")
 

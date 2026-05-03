@@ -55,7 +55,7 @@ class FieldDefinition(BaseModel):
 
     @property
     def is_filterable(self) -> bool:
-        return self.mapped_type != "unknown" and not self.is_edge
+        return self.mapped_type != "unknown" and not self.is_edge and not self.is_reverse_relation
 
     @classmethod
     def _unsortable_types(cls) -> set[str]:
@@ -187,7 +187,7 @@ class ViewDefinition(BaseModel):
 
     @property
     def edge_fields(self) -> list[FieldDefinition]:
-        return [f for f in self.fields if f.is_edge]
+        return [f for f in self.fields if f.is_edge or (f.is_reverse_relation and f.is_list)]
 
     @property
     def all_relation_fields(self) -> list[FieldDefinition]:

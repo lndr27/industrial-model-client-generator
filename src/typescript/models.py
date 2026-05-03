@@ -52,7 +52,13 @@ class TsFieldDefinition(BaseFieldDefinition):
     @property
     def filter_type_declaration(self) -> str:
         base = self.filter_type
-        if self.is_relation and self.relation_target and self.relation_target_filter_fields:
+        has_target_filters = (
+            self.is_relation
+            and not self.is_list
+            and self.relation_target
+            and self.relation_target_filter_fields
+        )
+        if has_target_filters:
             lines = [f"{base} | {{"]
             for sf in self.relation_target_filter_fields:
                 if not isinstance(sf, TsFieldDefinition):
