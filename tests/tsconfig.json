@@ -7,7 +7,7 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "industrial-model-engine": ["./output/engine.ts"]
+      "industrial-model": ["./engine.ts"]
     },
     "ignoreDeprecations": "6.0"
   },

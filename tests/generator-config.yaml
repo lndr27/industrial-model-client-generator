@@ -1,0 +1,14 @@
+cognite:
+  project: $CDF_PROJECT
+  client_name: $CDF_CLIENT_NAME
+  base_url: $CDF_BASE_URL
+  credentials:
+    token:
+      token: $CDF_TOKEN
+
+data_model:
+  space: $DATA_MODEL_SPACE
+  external_id: $DATA_MODEL_EXTERNAL_ID
+  version: "$DATA_MODEL_VERSION"
+
+output_path: tests/output_integration
