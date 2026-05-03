@@ -1,6 +1,6 @@
-# Industrial Model TypeScript Generator
+# Industrial Model Generator
 
-A Python-based code generator that connects to [Cognite Data Fusion](https://www.cognite.com/) and produces strongly-typed TypeScript files from data model definitions.
+A Python-based code generator that connects to [Cognite Data Fusion](https://www.cognite.com/) and produces strongly-typed client code from data model definitions. Supports **TypeScript** and **Python** output modes.
 
 ## What it does
 
@@ -18,7 +18,7 @@ generated/
     index.ts        # Barrel re-export
 ```
 
-The generated code imports from `industrial-model-engine` (a separate runtime package) for shared types (`NodeId`, `Filters<T>`, `Paginated<T>`, `GetPayload`) and the `Engine` query interface.
+The generated code imports from `industrial-model` (a separate runtime package) for shared types (`NodeId`, `Paginated<T>`, `GetPayload`, filter types) and the `Engine` query interface.
 
 ## Generated type examples
 
@@ -41,11 +41,11 @@ export type UserInclude = {
 }
 
 export type UserWhere = {
-  name?: Filters<string>
-  email?: Filters<string>
-  age?: Filters<number>
-  role?: Filters<NodeId> | {
-    name?: Filters<string>
+  name?: StringFilters
+  email?: StringFilters
+  age?: NumberFilters
+  role?: NodeIdFilters | {
+    name?: StringFilters
   }
   AND?: UserWhere[]
   OR?: UserWhere[]
@@ -75,7 +75,7 @@ uv sync
 ### CLI
 
 ```bash
-python -m src --config path/to/generator-config.yaml
+python -m src --mode ts --config path/to/generator-config.yaml
 ```
 
 ### Config file
@@ -121,18 +121,22 @@ Prompts for connection details interactively. Output goes to `tests/output_integ
 
 ```
 src/
-├── __init__.py         # Package entry, exports generate()
-├── __main__.py         # CLI entry point (argparse)
-├── config.py           # YAML config loading, Cognite auth (token or client credentials)
-├── constants.py        # Cognite → TypeScript type mapping, reserved words, sortable types
-├── helpers.py          # Name conversion: to_pascal, to_snake, to_camel
-├── models.py           # FieldDefinition + ViewDefinition (Cognite SDK view → template data)
-├── generator.py        # Orchestrator: fetch → parse → group → pre-compute → render → write
-└── templates/
-    ├── models.ts.j2    # All types per data model
-    ├── queries.ts.j2   # Query factory functions per view
-    ├── client.ts.j2    # createClient factory
-    └── index.ts.j2     # Barrel re-export
+├── __main__.py           # CLI entry point (--mode ts|py --config <path>)
+├── core/
+│   ├── config.py         # YAML config loading, Cognite auth (token or client credentials)
+│   ├── helpers.py        # Name conversion: to_pascal, to_snake, to_camel
+│   ├── models.py         # Base FieldDefinition + ViewDefinition (Cognite SDK view → template data)
+│   └── generator.py      # BaseGenerator class (pipeline: config → views → render)
+├── typescript/
+│   ├── constants.py      # Cognite → TypeScript type mapping, reserved words, sortable types
+│   ├── models.py         # TsFieldDefinition, TsViewDefinition (TS-specific computed properties)
+│   ├── generator.py      # TsGenerator: fetch → parse → group → pre-compute → render → write
+│   └── templates/
+│       ├── models.ts.j2  # All types per data model
+│       ├── queries.ts.j2 # Query factory functions per view
+│       ├── client.ts.j2  # createClient factory
+│       └── index.ts.j2   # Barrel re-export
+└── python/               # Python generator (same structure)
 
 tests/
 ├── test_generate_offline.py       # Unit test with mock ViewDefinitions
@@ -148,6 +152,6 @@ Key points:
 - **No classes** in generated output — interfaces, type aliases, and plain functions only
 - **Factory pattern** — `createClient(engine)` returns a plain object with typed query methods
 - **View name only** passed to the engine — `engine.query('User', params)`, not the full view ID
-- **Nested where filters** for direct relations — filter by `NodeId` or by the target's scalar properties
+- **Nested where filters** for direct relations — filter by `NodeId` or by the target's filterable properties
 - **Pre-formatted** output with `/* eslint-disable */` and `// @ts-nocheck` headers
 - **Generator version** stamped in every generated file header

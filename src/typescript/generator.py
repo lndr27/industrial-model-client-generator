@@ -51,26 +51,24 @@ class TsGenerator(BaseGenerator):
         target_dir = os.path.join(output_path, parsed.target_folder_name)
         os.makedirs(target_dir, exist_ok=True)
 
-        # Build cross-model imports and attach relation scalars
+        # Build cross-model imports and attach relation filter fields
         imports = _build_imports(
             parsed.target_views, parsed.imported_groups, parsed.target_folder_name
         )
-        views_with_scalars = _attach_relation_scalars(
-            parsed.target_views, parsed.all_views_by_name
-        )
+        _attach_relation_filter_fields(parsed.target_views, parsed.all_views_by_name)
 
         # Render target data model
-        engine_imports = _collect_engine_imports(views_with_scalars)
+        engine_imports = _collect_engine_imports(parsed.target_views)
         self.render_file("models.ts.j2", os.path.join(target_dir, "models.ts"), {
-            "views": views_with_scalars,
+            "views": parsed.target_views,
             "imports": imports,
             "engine_imports": engine_imports,
         })
         self.render_file("queries.ts.j2", os.path.join(target_dir, "queries.ts"), {
-            "views": views_with_scalars,
+            "views": parsed.target_views,
         })
         self.render_file("client.ts.j2", os.path.join(target_dir, "client.ts"), {
-            "views": views_with_scalars,
+            "views": parsed.target_views,
         })
         self.render_file("index.ts.j2", os.path.join(target_dir, "index.ts"), {
             "is_target": True,
@@ -83,13 +81,11 @@ class TsGenerator(BaseGenerator):
                 shutil.rmtree(imported_dir)
             os.makedirs(imported_dir, exist_ok=True)
 
-            imported_views_with_scalars = _attach_relation_scalars(
-                space_views, parsed.all_views_by_name
-            )
-            imported_engine_imports = _collect_engine_imports(imported_views_with_scalars)
+            _attach_relation_filter_fields(space_views, parsed.all_views_by_name)
+            imported_engine_imports = _collect_engine_imports(space_views)
 
             self.render_file("models.ts.j2", os.path.join(imported_dir, "models.ts"), {
-                "views": imported_views_with_scalars,
+                "views": space_views,
                 "imports": [],
                 "engine_imports": imported_engine_imports,
             })
@@ -102,9 +98,9 @@ def _build_imports(
     target_views: list[TsViewDefinition],
     imported_groups: dict[str, list[TsViewDefinition]],
     target_folder_name: str,
-) -> list[dict]:
+) -> list[dict[str, object]]:
     """Build import declarations for types referenced from other data models."""
-    imports: list[dict] = []
+    imports: list[dict[str, object]] = []
 
     imported_type_names: dict[str, set[str]] = {}
     for view in target_views:
@@ -112,7 +108,7 @@ def _build_imports(
             if field.relation_target_space and field.relation_target_space in imported_groups:
                 imported_type_names.setdefault(
                     field.relation_target_space, set()
-                ).add(field.relation_target)
+                ).add(field.relation_target or "")
 
     for space, types in imported_type_names.items():
         imports.append({
@@ -123,22 +119,28 @@ def _build_imports(
     return imports
 
 
-def _attach_relation_scalars(
+def _attach_relation_filter_fields(
     views: list[TsViewDefinition],
     all_views: dict[str, TsViewDefinition],
-) -> list[TsViewDefinition]:
-    """Attach scalar field info from relation targets for nested where/filterEdge types."""
+) -> None:
+    """Attach filterable field info from relation targets for nested where/filterEdge types.
+
+    Includes primitives and direct relations but excludes edges and reverse relations.
+    """
     for view in views:
         for field in view.fields:
             if (field.is_relation or field.is_edge) and field.relation_target:
                 target_view = all_views.get(field.relation_target)
                 if target_view:
-                    field.relation_target_scalars = target_view.filterable_fields
+                    field.relation_target_filter_fields = [
+                        f
+                        for f in target_view.filterable_fields
+                        if not f.is_reverse_relation and not f.is_edge
+                    ]
                 else:
-                    field.relation_target_scalars = []
+                    field.relation_target_filter_fields = []
             else:
-                field.relation_target_scalars = []
-    return views
+                field.relation_target_filter_fields = []
 
 
 def _collect_engine_imports(views: list[TsViewDefinition]) -> list[str]:
@@ -151,13 +153,19 @@ def _collect_engine_imports(views: list[TsViewDefinition]) -> list[str]:
         if view.sortable_fields:
             imports.add("SortDirection")
         for field in view.filterable_fields:
+            if not isinstance(field, TsFieldDefinition):
+                continue
             imports.add(field.filter_type.split("<")[0])
-            if field.is_relation and field.relation_target_scalars:
-                for sf in field.relation_target_scalars:
-                    imports.add(sf.filter_type.split("<")[0])
+            if field.is_relation and field.relation_target_filter_fields:
+                for sf in field.relation_target_filter_fields:
+                    if isinstance(sf, TsFieldDefinition):
+                        imports.add(sf.filter_type.split("<")[0])
         for field in view.edge_fields:
-            if field.relation_target_scalars:
-                for sf in field.relation_target_scalars:
-                    imports.add(sf.filter_type.split("<")[0])
+            if not isinstance(field, TsFieldDefinition):
+                continue
+            if field.relation_target_filter_fields:
+                for sf in field.relation_target_filter_fields:
+                    if isinstance(sf, TsFieldDefinition):
+                        imports.add(sf.filter_type.split("<")[0])
 
     return sorted(imports)

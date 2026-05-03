@@ -8,9 +8,14 @@ import os
 import shutil
 from pathlib import Path
 
-from src.typescript.generator import TsGenerator, _build_imports, _attach_relation_scalars, _collect_engine_imports
+from src.core.config import CogniteConfig, Config, Credentials, DataModelId
+from src.typescript.generator import (
+    TsGenerator,
+    _attach_relation_filter_fields,
+    _build_imports,
+    _collect_engine_imports,
+)
 from src.typescript.models import TsFieldDefinition, TsViewDefinition
-from src.core.config import Config, CogniteConfig, Credentials, DataModelId
 
 
 def _make_view_definitions() -> list[TsViewDefinition]:
@@ -24,11 +29,13 @@ def _make_view_definitions() -> list[TsViewDefinition]:
         fields=[
             TsFieldDefinition(
                 field_name="name", original_name="name",
-                ts_type="string", is_nullable=False, is_list=False,
+                cognite_type="text", mapped_type="string",
+                is_nullable=False, is_list=False,
             ),
             TsFieldDefinition(
                 field_name="description", original_name="description",
-                ts_type="string", is_nullable=True, is_list=False,
+                cognite_type="text", mapped_type="string",
+                is_nullable=True, is_list=False,
             ),
         ],
     )
@@ -41,31 +48,38 @@ def _make_view_definitions() -> list[TsViewDefinition]:
         fields=[
             TsFieldDefinition(
                 field_name="name", original_name="name",
-                ts_type="string", is_nullable=False, is_list=False,
+                cognite_type="text", mapped_type="string",
+                is_nullable=False, is_list=False,
             ),
             TsFieldDefinition(
                 field_name="email", original_name="email",
-                ts_type="string", is_nullable=False, is_list=False,
+                cognite_type="text", mapped_type="string",
+                is_nullable=False, is_list=False,
             ),
             TsFieldDefinition(
                 field_name="age", original_name="age",
-                ts_type="number", is_nullable=True, is_list=False,
+                cognite_type="int32", mapped_type="number",
+                is_nullable=True, is_list=False,
             ),
             TsFieldDefinition(
                 field_name="createdAt", original_name="created_at",
-                ts_type="Date", is_nullable=False, is_list=False,
+                cognite_type="timestamp", mapped_type="Date",
+                is_nullable=False, is_list=False,
             ),
             TsFieldDefinition(
                 field_name="isActive", original_name="is_active",
-                ts_type="boolean", is_nullable=False, is_list=False,
+                cognite_type="boolean", mapped_type="boolean",
+                is_nullable=False, is_list=False,
             ),
             TsFieldDefinition(
                 field_name="tags", original_name="tags",
-                ts_type="string", is_nullable=False, is_list=True,
+                cognite_type="text", mapped_type="string",
+                is_nullable=False, is_list=True,
             ),
             TsFieldDefinition(
                 field_name="role", original_name="role",
-                ts_type="NodeId", is_nullable=True, is_list=False,
+                cognite_type="direct", mapped_type="NodeId",
+                is_nullable=True, is_list=False,
                 is_relation=True,
                 relation_target="Role",
                 relation_target_space="imported_space",
@@ -82,15 +96,18 @@ def _make_view_definitions() -> list[TsViewDefinition]:
         fields=[
             TsFieldDefinition(
                 field_name="name", original_name="name",
-                ts_type="string", is_nullable=False, is_list=False,
+                cognite_type="text", mapped_type="string",
+                is_nullable=False, is_list=False,
             ),
             TsFieldDefinition(
                 field_name="serialNumber", original_name="serialNumber",
-                ts_type="string", is_nullable=True, is_list=False,
+                cognite_type="text", mapped_type="string",
+                is_nullable=True, is_list=False,
             ),
             TsFieldDefinition(
                 field_name="temperature", original_name="temperature",
-                ts_type="number", is_nullable=True, is_list=False,
+                cognite_type="float64", mapped_type="number",
+                is_nullable=True, is_list=False,
             ),
         ],
     )
@@ -118,10 +135,10 @@ def test_generate_offline():
 
     all_views_by_name = {v.view_name: v for v in view_definitions}
 
-    # Build imports and attach relation scalars
+    # Build imports and attach relation filter fields
     imports = _build_imports(target_views, imported_groups, target_folder_name)
-    views_with_scalars = _attach_relation_scalars(target_views, all_views_by_name)
-    imported_views_with_scalars = _attach_relation_scalars(
+    _attach_relation_filter_fields(target_views, all_views_by_name)
+    _attach_relation_filter_fields(
         imported_groups.get("imported_space", []), all_views_by_name
     )
 
@@ -143,22 +160,24 @@ def test_generate_offline():
     os.makedirs(target_dir, exist_ok=True)
     os.makedirs(imported_dir, exist_ok=True)
 
+    imported_space_views = imported_groups.get("imported_space", [])
+
     generator.render_file("models.ts.j2", os.path.join(target_dir, "models.ts"), {
-        "views": views_with_scalars, "imports": imports,
-        "engine_imports": _collect_engine_imports(views_with_scalars),
+        "views": target_views, "imports": imports,
+        "engine_imports": _collect_engine_imports(target_views),
     })
     generator.render_file("queries.ts.j2", os.path.join(target_dir, "queries.ts"), {
-        "views": views_with_scalars,
+        "views": target_views,
     })
     generator.render_file("client.ts.j2", os.path.join(target_dir, "client.ts"), {
-        "views": views_with_scalars,
+        "views": target_views,
     })
     generator.render_file("index.ts.j2", os.path.join(target_dir, "index.ts"), {
         "is_target": True,
     })
     generator.render_file("models.ts.j2", os.path.join(imported_dir, "models.ts"), {
-        "views": imported_views_with_scalars, "imports": [],
-        "engine_imports": _collect_engine_imports(imported_views_with_scalars),
+        "views": imported_space_views, "imports": [],
+        "engine_imports": _collect_engine_imports(imported_space_views),
     })
     generator.render_file("index.ts.j2", os.path.join(imported_dir, "index.ts"), {
         "is_target": False,
@@ -184,7 +203,7 @@ def test_generate_offline():
     print("GENERATED OUTPUT")
     print("=" * 60)
 
-    for root, dirs, files in sorted(os.walk(output_dir)):
+    for root, _dirs, files in sorted(os.walk(output_dir)):
         for fname in sorted(files):
             fpath = os.path.join(root, fname)
             rel = os.path.relpath(fpath, output_dir)

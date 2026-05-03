@@ -2,9 +2,9 @@
 
 import argparse
 from pathlib import Path
-from typing import Literal
 
 from .core.config import Config
+from .typescript.generator import TsGenerator
 
 
 def main() -> None:
@@ -28,15 +28,7 @@ def main() -> None:
 
     config = Config.from_config(config_path=args.config)
 
-    if args.mode == "ts":
-        from .typescript.generator import TsGenerator
-
-        generator = TsGenerator(config)
-    else:
-        from .python.generator import PyGenerator
-
-        generator = PyGenerator(config)
-
+    generator = TsGenerator(config)
     generator.generate()
 
 

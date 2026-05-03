@@ -4,7 +4,7 @@ import os
 import shutil
 from abc import ABC, abstractmethod
 from importlib.metadata import version as pkg_version
-from pathlib import Path
+from typing import Any
 
 from cognite.client import CogniteClient
 from cognite.client.data_classes.data_modeling import View
@@ -96,12 +96,12 @@ class BaseGenerator(ABC):
         os.makedirs(output_path, exist_ok=True)
 
     @abstractmethod
-    def parse_views(self, views: list[View]) -> object:
+    def parse_views(self, views: list[View]) -> Any:
         """Convert SDK Views to language-specific view definitions."""
         ...
 
     @abstractmethod
-    def render(self, parsed: object, output_path: str) -> None:
+    def render(self, parsed: Any, output_path: str) -> None:
         """Render templates to output files."""
         ...
 

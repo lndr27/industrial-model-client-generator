@@ -58,6 +58,7 @@ The `BaseGenerator` class defines the pipeline: `generate()` â†’ `get_views()` â
 - **No logic in templates.** Jinja2 templates must only do variable interpolation and simple loops/conditionals over pre-computed data. All computation (collecting imports, deriving types, filtering lists) must happen in Python before rendering.
 - The generator version (from `pyproject.toml`) is stamped in every generated file header.
 - **No dicts when typed models exist.** Never use `model_dump()` to convert a Pydantic model into a dict just to access its fields. Access attributes directly on the typed object. Dicts are only acceptable when an external API requires one (e.g. `CogniteClient.load()`).
+- **No `**kwargs`.** All function parameters must be explicitly typed. Never use `**kwargs` to pass through field values.
 
 ## Running tests
 

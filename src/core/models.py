@@ -7,7 +7,7 @@ subclass them to add their own type mappings and computed properties.
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from cognite.client.data_classes.data_modeling import (
     EdgeConnection,
@@ -31,21 +31,45 @@ class FieldDefinition(BaseModel):
 
     field_name: str  # language-appropriate name (camelCase or snake_case)
     original_name: str  # original property name from Cognite
+    cognite_type: str  # raw Cognite type (e.g. "text", "float64", "direct")
+    mapped_type: str  # language-mapped type (e.g. "string", "number", "NodeId")
     is_nullable: bool
     is_list: bool
     is_relation: bool = False
     is_edge: bool = False
+    is_reverse_relation: bool = False
+    is_list_direct_relation: bool = False
     relation_target: str | None = None  # PascalCase view name of target
     relation_target_space: str | None = None
     relation_target_external_id: str | None = None
+    relation_target_filter_fields: list[FieldDefinition] = Field(default_factory=list)
+
+    @property
+    def is_sortable(self) -> bool:
+        return (
+            not self.is_list
+            and not self.is_relation
+            and not self.is_edge
+            and self.mapped_type not in self._unsortable_types()
+        )
+
+    @property
+    def is_filterable(self) -> bool:
+        return self.mapped_type != "unknown" and not self.is_edge
+
+    @classmethod
+    def _unsortable_types(cls) -> set[str]:
+        """Override in subclasses to specify types that are not sortable."""
+        return set()
 
 
 class ViewDefinition(BaseModel):
     """Base parsed view ready for template rendering."""
 
-    # Subclasses must declare their reserved words and type mapping
+    # Subclasses must declare their reserved words, type mapping, and field class
     _reserved_words: ClassVar[list[str]] = []
     _mapping_types: ClassVar[dict[str, str]] = {}
+    _field_class: ClassVar[type[FieldDefinition]] = FieldDefinition
 
     view_name: str  # PascalCase
     view_external_id: str
@@ -61,43 +85,39 @@ class ViewDefinition(BaseModel):
         ...
 
     @classmethod
-    @abstractmethod
-    def _create_field(cls, **kwargs: object) -> FieldDefinition:
-        """Factory to create the language-specific FieldDefinition subclass."""
-        ...
-
-    @classmethod
     def _process_mapped_property(
         cls,
         property_name: str,
         field_name: str,
         prop: MappedProperty,
-    ) -> dict:
-        """Extract common mapped property info. Returns kwargs dict for _create_field."""
-        mapped_type = cls._mapping_types.get(prop.type._type, "unknown")
+    ) -> FieldDefinition:
+        """Create a FieldDefinition from a Cognite MappedProperty."""
+        cognite_type = prop.type._type
+        mapped_type = cls._mapping_types.get(cognite_type, "unknown")
         is_list = isinstance(prop.type, ListablePropertyType) and prop.type.is_list
-        is_relation = prop.type._type == "direct"
+        is_relation = cognite_type == "direct"
 
-        relation_target = None
-        relation_target_space = None
-        relation_target_external_id = None
+        relation_target: str | None = None
+        relation_target_space: str | None = None
+        relation_target_external_id: str | None = None
         if is_relation and prop.source:
             relation_target = to_pascal(prop.source.external_id)
             relation_target_space = prop.source.space
             relation_target_external_id = prop.source.external_id
 
-        return {
-            "field_name": field_name,
-            "original_name": property_name,
-            "mapped_type": mapped_type,
-            "is_nullable": prop.nullable,
-            "is_list": is_list,
-            "is_relation": is_relation,
-            "relation_target": relation_target,
-            "relation_target_space": relation_target_space,
-            "relation_target_external_id": relation_target_external_id,
-            "source": prop.source,
-        }
+        return cls._field_class(
+            field_name=field_name,
+            original_name=property_name,
+            cognite_type=cognite_type,
+            mapped_type=mapped_type,
+            is_nullable=prop.nullable,
+            is_list=is_list,
+            is_relation=is_relation,
+            is_list_direct_relation=is_relation and is_list,
+            relation_target=relation_target,
+            relation_target_space=relation_target_space,
+            relation_target_external_id=relation_target_external_id,
+        )
 
     @classmethod
     def _process_relation_property(
@@ -105,30 +125,31 @@ class ViewDefinition(BaseModel):
         property_name: str,
         field_name: str,
         prop: SingleReverseDirectRelation | MultiReverseDirectRelation | EdgeConnection,
-    ) -> dict:
-        """Extract common relation/edge property info. Returns kwargs dict for _create_field."""
+    ) -> FieldDefinition:
+        """Create a FieldDefinition from a relation/edge property."""
         is_edge = isinstance(prop, EdgeConnection)
         is_single = isinstance(prop, SingleReverseDirectRelation)
+        cognite_type = "edge" if is_edge else "reverse_direct"
+        mapped_type = cls._mapping_types.get("direct", "unknown")
 
-        return {
-            "field_name": field_name,
-            "original_name": property_name,
-            "is_nullable": is_single,
-            "is_list": not is_single,
-            "is_relation": not is_edge,
-            "is_edge": is_edge,
-            "relation_target": to_pascal(prop.source.external_id),
-            "relation_target_space": prop.source.space,
-            "relation_target_external_id": prop.source.external_id,
-        }
+        return cls._field_class(
+            field_name=field_name,
+            original_name=property_name,
+            cognite_type=cognite_type,
+            mapped_type=mapped_type,
+            is_nullable=is_single,
+            is_list=not is_single,
+            is_relation=not is_edge,
+            is_edge=is_edge,
+            is_reverse_relation=not is_edge,
+            relation_target=to_pascal(prop.source.external_id),
+            relation_target_space=prop.source.space,
+            relation_target_external_id=prop.source.external_id,
+        )
 
     @classmethod
-    def from_view(cls, view: View, **kwargs: object) -> ViewDefinition:
-        """Parse a Cognite View into a ViewDefinition.
-
-        Subclasses can override to add extra kwargs or post-processing,
-        but should call super().from_view() for the core parsing.
-        """
+    def from_view(cls, view: View) -> Self:
+        """Parse a Cognite View into a ViewDefinition."""
         fields: list[FieldDefinition] = []
 
         for property_name, prop in view.properties.items():
@@ -138,15 +159,13 @@ class ViewDefinition(BaseModel):
                 field_name = f"{field_name}_"
 
             if isinstance(prop, MappedProperty):
-                info = cls._process_mapped_property(property_name, field_name, prop)
-                fields.append(cls._create_field(**info))
+                fields.append(cls._process_mapped_property(property_name, field_name, prop))
 
             elif isinstance(
                 prop,
                 SingleReverseDirectRelation | MultiReverseDirectRelation | EdgeConnection,
             ):
-                info = cls._process_relation_property(property_name, field_name, prop)
-                fields.append(cls._create_field(**info))
+                fields.append(cls._process_relation_property(property_name, field_name, prop))
 
         return cls(
             view_name=to_pascal(view.external_id),
@@ -154,5 +173,30 @@ class ViewDefinition(BaseModel):
             view_space=view.space,
             view_version=str(view.version) if view.version else "1",
             fields=fields,
-            **kwargs,
         )
+
+    # --- Field subset properties ---
+
+    @property
+    def scalar_fields(self) -> list[FieldDefinition]:
+        return [f for f in self.fields if not f.is_relation and not f.is_edge]
+
+    @property
+    def relation_fields(self) -> list[FieldDefinition]:
+        return [f for f in self.fields if f.is_relation]
+
+    @property
+    def edge_fields(self) -> list[FieldDefinition]:
+        return [f for f in self.fields if f.is_edge]
+
+    @property
+    def all_relation_fields(self) -> list[FieldDefinition]:
+        return [f for f in self.fields if f.is_relation or f.is_edge]
+
+    @property
+    def sortable_fields(self) -> list[FieldDefinition]:
+        return [f for f in self.fields if f.is_sortable]
+
+    @property
+    def filterable_fields(self) -> list[FieldDefinition]:
+        return [f for f in self.fields if f.is_filterable]
